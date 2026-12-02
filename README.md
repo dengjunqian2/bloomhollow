@@ -1,8 +1,11 @@
+[![make.fun](https://make.fun/badge/best-gardening-game-20261201-2200.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+[![rank](https://make.fun/badge/best-gardening-game-20261201-2200/dengjunqian2/bloomhollow/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+[![reward](https://make.fun/badge/best-gardening-game-20261201-2200/dengjunqian2/bloomhollow/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+
 # Bloomhollow
 
 A 2D gardening game for the make.fun bounty
 **best-gardening-game-20261201-2200** — make the best gardening game.
-
 Wren the gardener tends 12 beds through a 12-day year: 3 days each of
 Spring, Summer, Autumn and Winter. Plant seeds, keep the beds watered,
 shoo aphids, clear weeds, harvest ripe crops and sell them at the market
