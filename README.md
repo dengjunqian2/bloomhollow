@@ -1,11 +1,5 @@
 # Bloomhollow
 
-[![Bounty](https://make.fun/badge/best-gardening-game-20261201-2200.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
-[![Rank](https://make.fun/badge/best-gardening-game-20261201-2200/dengjunqian2/bloomhollow/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
-[![Reward](https://make.fun/badge/best-gardening-game-20261201-2200/dengjunqian2/bloomhollow/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
-
-Entry for the [make.fun best gardening game bounty](https://make.fun/bounty/best-gardening-game-20261201-2200).
-
 A 2D canvas gardening game. Wren the gardener tends 12 beds in 4 rows of 3
 over a 12-day year — 3 days per season, Spring to Winter — and must earn
 **150 coins by the end of Winter** to fund the harvest festival.
