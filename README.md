@@ -1,5 +1,6 @@
 [![make.fun](https://make.fun/badge/best-gardening-game-20261201-2200.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
 [![rank](https://make.fun/badge/best-gardening-game-20261201-2200/dengjunqian2/bloomhollow/rank.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
+[![reward](https://make.fun/badge/best-gardening-game-20261201-2200/dengjunqian2/bloomhollow/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
 [![reward](https://make.fun/badge/best-gardening-game-20261201-2200/reward.svg)](https://make.fun/bounty/best-gardening-game-20261201-2200)
 
 # Bloomhollow
