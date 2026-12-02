@@ -1,31 +1,43 @@
-// Bloomhollow hand-in program (Node 22, standard library only).
-// Copies game/ and screenshots/ from beside this file to the output
-// directory (MAKEFUN_OUTPUT_DIR, or /output) and writes dossier.json
-// there with the vendored dossier library.
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+// Bloomhollow hand-in (Node 22, standard library only): the game is this
+// directory's game/ folder — plain static files a desktop browser loads
+// offline (game/index.html and its ES modules, no library, no network
+// request). The program copies game/ and screenshots/ from beside this file
+// to /output and writes /output/dossier.json, the summary the judge reads,
+// with the vendored make.fun library.
+//
+// Serve it locally with `node serve.ts`, then open http://localhost:8081.
+// Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
+//   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildDossier } from './vendor/makefun-game.ts';
+import { buildDossier, DossierError } from './vendor/makefun-game.ts';
+import type { DossierCaps } from './vendor/makefun-game.ts';
 
-const repoDir = dirname(fileURLToPath(import.meta.url));
-const outDir = process.env.MAKEFUN_OUTPUT_DIR || '/output';
+const here = fileURLToPath(new URL('.', import.meta.url));
+const out = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 
-mkdirSync(outDir, { recursive: true });
+mkdirSync(out, { recursive: true });
+cpSync(join(here, 'game'), join(out, 'game'), { recursive: true });
+mkdirSync(join(out, 'screenshots'), { recursive: true });
+if (existsSync(join(here, 'screenshots'))) cpSync(join(here, 'screenshots'), join(out, 'screenshots'), { recursive: true });
 
-// Start from a clean output directory so a stale file can never leak in.
-for (const name of ['game', 'screenshots', 'dossier.json']) {
-  const target = join(outDir, name);
-  if (existsSync(target)) rmSync(target, { recursive: true, force: true });
-}
-
-cpSync(join(repoDir, 'game'), join(outDir, 'game'), { recursive: true });
-cpSync(join(repoDir, 'screenshots'), join(outDir, 'screenshots'), { recursive: true });
-
-const dossier = buildDossier(outDir, {
+// The scorer's own caps: only text_max_bytes shapes the bytes; the others
+// refuse an entry the scorer would refuse (more than 4 screenshots or one
+// over 256 KiB; more than 993 files in game/ or 48 MiB of game files in all,
+// or a path under game/ over 1000 bytes).
+const caps: DossierCaps = {
   text_max_bytes: 163840,
   screenshots: { max: 4, max_bytes: 262144 },
   game_max_files: 993,
   game_max_bytes: 50331648,
-});
-writeFileSync(join(outDir, 'dossier.json'), dossier);
-console.log(`Bloomhollow: wrote ${join(outDir, 'dossier.json')} (${dossier.length} bytes)`);
+  game_path_max_bytes: 1000,
+};
+try {
+  writeFileSync(join(out, 'dossier.json'), buildDossier(out, caps));
+} catch (err) {
+  if (!(err instanceof DossierError)) throw err;
+  console.error(`main.ts: no dossier.json written: ${err.message}`);
+  process.exitCode = 1;
+}
