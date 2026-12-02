@@ -1,49 +1,54 @@
-// Keyboard + mouse input. Tracks held keys and edge-triggered presses so the
-// game loop can ask "held" for movement/watering and "pressed" for actions.
+// Keyboard and mouse input: the game polls `held` keys each frame and
+// consumes `pressed` keys once, so a tap and a hold are different things.
 export function createInput(canvas) {
   const held = new Set();
   const pressed = new Set();
-  let mouse = { x: -1, y: -1, clicked: false };
-  let firstGesture = false;
+  let mouseX = 0;
+  let mouseY = 0;
+  let clicked = false;
 
-  function codeOf(e) {
-    return e.code;
-  }
+  const keyName = (e) => e.code;
 
-  function onKeyDown(e) {
+  window.addEventListener('keydown', (e) => {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       e.preventDefault();
     }
-    if (!e.repeat) pressed.add(e.code);
-    held.add(e.code);
-    firstGesture = true;
-  }
-  function onKeyUp(e) {
-    held.delete(e.code);
-  }
-  function onMouseDown(e) {
-    const r = canvas.getBoundingClientRect();
-    mouse = { x: e.clientX - r.left, y: e.clientY - r.top, clicked: true };
-    firstGesture = true;
-  }
-  function onMouseMove(e) {
-    const r = canvas.getBoundingClientRect();
-    mouse.x = e.clientX - r.left;
-    mouse.y = e.clientY - r.top;
-  }
+    if (!e.repeat) pressed.add(keyName(e));
+    held.add(keyName(e));
+  });
+  window.addEventListener('keyup', (e) => held.delete(keyName(e)));
+  window.addEventListener('blur', () => {
+    held.clear();
+    pressed.clear();
+  });
 
-  window.addEventListener('keydown', onKeyDown);
-  window.addEventListener('keyup', onKeyUp);
-  canvas.addEventListener('mousedown', onMouseDown);
-  canvas.addEventListener('mousemove', onMouseMove);
+  canvas.addEventListener('mousemove', (e) => {
+    const r = canvas.getBoundingClientRect();
+    mouseX = ((e.clientX - r.left) / r.width) * 1280;
+    mouseY = ((e.clientY - r.top) / r.height) * 800;
+  });
+  canvas.addEventListener('mousedown', (e) => {
+    const r = canvas.getBoundingClientRect();
+    mouseX = ((e.clientX - r.left) / r.width) * 1280;
+    mouseY = ((e.clientY - r.top) / r.height) * 800;
+    clicked = true;
+  });
 
   return {
-    held(code) { return held.has(code); },
-    pressed(code) { return pressed.has(code); },
-    consume(code) { const p = pressed.has(code); pressed.delete(code); return p; },
-    get mouse() { return mouse; },
-    consumeClick() { const c = mouse.clicked; mouse.clicked = false; return c; },
-    get firstGesture() { return firstGesture; },
-    endFrame() { pressed.clear(); mouse.clicked = false; },
+    held,
+    wasPressed(code) {
+      return pressed.has(code);
+    },
+    get mouse() {
+      return { x: mouseX, y: mouseY };
+    },
+    get clicked() {
+      return clicked;
+    },
+    // Call at the end of each frame: a press counts for exactly one frame.
+    endFrame() {
+      pressed.clear();
+      clicked = false;
+    },
   };
 }

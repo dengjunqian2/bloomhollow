@@ -1,10 +1,12 @@
-// Rendering: every picture in Bloomhollow is drawn in code on one canvas —
-// the lawn, the beds and crops at each growth stage, Wren, the pond, the
-// stall, the weather, the HUD, the calendar and every overlay.
-import { W, H, CROPS, CROP_ORDER, GOAL_COINS, BEDS, POND, STALL, TREE, bedRect, bedCenter, seasonOfDay, dayInSeason } from './config.js';
-import { stageOf, isMature } from './crops.js';
-import { palette } from './seasons.js';
-import { pouchWorth, seasonOf } from './game.js';
+// Rendering: every picture is drawn in code on one 1280x800 canvas.
+// HUD, garden, crops, pond, stall, Wren, weather, particles and overlays.
+import { VIEW_W, VIEW_H, POND, STALL, CAN_MAX, GOAL_COINS, DAY_LENGTH } from './tuning.js';
+import { CROPS, CROP_ORDER, stageOf } from './crops.js';
+import { PALETTES, SEASON_NAMES, SEASONS, seasonOfDay, dayInSeason } from './seasons.js';
+import { pouchCount, pouchValue, season } from './state.js';
+import { nearestBed, nearPond, nearStall } from './world.js';
+
+const FONT = 'Trebuchet MS, Verdana, sans-serif';
 
 function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -16,638 +18,675 @@ function rr(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function ellipse(ctx, x, y, rx, ry) {
+function text(ctx, s, x, y, font, color, align = 'left') {
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textAlign = align;
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(s, x, y);
+}
+
+function ellipse(ctx, x, y, rx, ry, color) {
   ctx.beginPath();
   ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-}
-
-function leaf(ctx, x, y, len, ang, color) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(ang);
   ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function circle(ctx, x, y, r, color) {
   ctx.beginPath();
-  ctx.ellipse(0, -len / 2, len * 0.28, len / 2, 0, 0, Math.PI * 2);
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = color;
   ctx.fill();
-  ctx.restore();
 }
 
-function drawCrop(ctx, bed, cx, cy) {
-  if (!bed.crop) return;
-  const def = CROPS[bed.crop];
-  const stage = stageOf(bed);
-  const pop = 1 + bed.stagePop * 0.18;
-  ctx.save();
-  ctx.translate(cx, cy);
-  ctx.scale(pop, pop);
-  if (bed.golden) {
-    ctx.save();
-    ctx.globalAlpha = 0.35 + 0.15 * Math.sin(Date.now() / 240);
-    ctx.fillStyle = '#ffd94d';
-    ctx.beginPath();
-    ctx.arc(0, -6, 30, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+// ---------------------------------------------------------------- garden
+
+function drawBackground(ctx, pal, time) {
+  ctx.fillStyle = pal.grass;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // Mown stripes for a tended-garden feel.
+  ctx.fillStyle = pal.grassLight;
+  for (let i = 0; i < 8; i += 2) {
+    ctx.fillRect(0, 76 + i * 92, VIEW_W, 46);
   }
-  if (stage === 0) {
-    leaf(ctx, -6, 2, 14, -0.5, def.leaf);
-    leaf(ctx, 6, 2, 14, 0.5, def.leaf);
-  } else if (stage === 1) {
-    leaf(ctx, -12, 4, 18, -0.6, def.leaf);
-    leaf(ctx, 0, 0, 22, 0, def.leaf);
-    leaf(ctx, 12, 4, 18, 0.6, def.leaf);
-  } else if (stage === 2) {
-    leaf(ctx, -18, 6, 24, -0.7, def.leaf);
-    leaf(ctx, -6, -2, 26, -0.2, def.leaf);
-    leaf(ctx, 8, -2, 26, 0.25, def.leaf);
-    leaf(ctx, 20, 6, 24, 0.7, def.leaf);
-    if (bed.crop === 'tomato' || bed.crop === 'carrot') {
-      ctx.fillStyle = def.fruit;
-      ctx.beginPath(); ctx.arc(-6, -8, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(8, -6, 5, 0, Math.PI * 2); ctx.fill();
-    }
-  } else {
-    // Mature: each crop gets its own unmistakable look.
-    if (bed.crop === 'carrot') {
-      leaf(ctx, -14, -6, 26, -0.5, def.leaf);
-      leaf(ctx, 0, -12, 30, 0, def.leaf);
-      leaf(ctx, 14, -6, 26, 0.5, def.leaf);
-      ctx.fillStyle = bed.golden ? '#ffd94d' : def.fruit;
-      ctx.beginPath(); ctx.ellipse(-8, 8, 7, 12, 0.15, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.ellipse(8, 8, 7, 12, -0.15, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#b85c14'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(-11, 4); ctx.lineTo(-5, 4); ctx.moveTo(5, 4); ctx.lineTo(11, 4); ctx.stroke();
-    } else if (bed.crop === 'tomato') {
-      leaf(ctx, -18, -4, 26, -0.6, def.leaf);
-      leaf(ctx, 0, -12, 28, 0, def.leaf);
-      leaf(ctx, 18, -4, 26, 0.6, def.leaf);
-      ctx.fillStyle = bed.golden ? '#ffd94d' : def.fruit;
-      for (const [fx, fy, fr] of [[-12, 8, 9], [10, 10, 9], [0, -2, 8]]) {
-        ctx.beginPath(); ctx.arc(fx, fy, fr, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.fillStyle = 'rgba(255,255,255,0.35)';
-      ctx.beginPath(); ctx.arc(-15, 5, 2.5, 0, Math.PI * 2); ctx.fill();
-      ctx.beginPath(); ctx.arc(7, 7, 2.5, 0, Math.PI * 2); ctx.fill();
-    } else if (bed.crop === 'pumpkin') {
-      leaf(ctx, -24, -8, 26, -0.7, def.leaf);
-      leaf(ctx, 24, -8, 26, 0.7, def.leaf);
-      leaf(ctx, 0, -16, 24, 0, def.leaf);
-      ctx.fillStyle = bed.golden ? '#ffd94d' : def.fruit;
-      ctx.beginPath(); ctx.ellipse(0, 8, 24, 18, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = 'rgba(160,70,0,0.5)'; ctx.lineWidth = 2;
-      for (const off of [-10, 0, 10]) {
-        ctx.beginPath(); ctx.ellipse(off, 8, 5, 16, 0, -Math.PI / 2.4, Math.PI / 2.4); ctx.stroke();
-      }
-      ctx.strokeStyle = '#3f7a2e'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(0, -8); ctx.quadraticCurveTo(4, -16, 10, -14); ctx.stroke();
-    } else {
-      // Frost lettuce: a pale, round head with frilled leaves.
-      leaf(ctx, -16, 0, 24, -0.8, def.leaf);
-      leaf(ctx, 16, 0, 24, 0.8, def.leaf);
-      leaf(ctx, 0, -10, 26, 0, def.leaf);
-      ctx.fillStyle = bed.golden ? '#ffe98a' : def.fruit;
-      ctx.beginPath(); ctx.arc(0, 6, 15, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#a8cf8a'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(0, 6, 10, 0, Math.PI * 2); ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, 6, 5, 0, Math.PI * 2); ctx.stroke();
-    }
+  // Dirt paths: a walkway down the middle-right and along the bottom.
+  ctx.fillStyle = pal.path;
+  ctx.fillRect(648, 76, 56, 704);
+  ctx.fillRect(0, 636, VIEW_W, 52);
+  ctx.fillRect(648, 250, 380, 40);
+  // Flower dots scattered on the grass.
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for (let i = 0; i < 24; i++) {
+    const x = ((i * 173) % 1240) + 20;
+    const y = 100 + ((i * 97) % 620);
+    if (x > 60 && x < 640 && y > 90 && y < 560) continue; // keep beds clear
+    circle(ctx, x, y, 2.5, i % 3 === 0 ? '#f7b8c4' : i % 3 === 1 ? '#ffffff' : '#ffd94d');
   }
-  ctx.restore();
 }
 
-function drawBed(ctx, world, i, nearest) {
-  const r = bedRect(i);
-  const bed = world.beds[i];
-  const wet = bed.moisture > 1;
-  ctx.save();
-  if (i === nearest) {
-    ctx.strokeStyle = '#ffe98a';
-    ctx.lineWidth = 4;
-    rr(ctx, r.x - 5, r.y - 5, r.w + 10, r.h + 10, 14);
-    ctx.stroke();
-  }
-  rr(ctx, r.x, r.y, r.w, r.h, 12);
-  ctx.fillStyle = wet ? '#54371f' : '#6b4a2f';
-  ctx.fill();
-  ctx.strokeStyle = '#8a6a45';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-  // Furrows.
-  ctx.strokeStyle = wet ? '#3d2716' : '#5a3d24';
-  ctx.lineWidth = 2;
-  for (let f = 1; f <= 3; f++) {
-    const fy = r.y + (r.h * f) / 4;
-    ctx.beginPath(); ctx.moveTo(r.x + 14, fy); ctx.lineTo(r.x + r.w - 14, fy); ctx.stroke();
-  }
-  if (wet) {
-    ctx.fillStyle = 'rgba(126,200,240,0.5)';
-    for (const [dx, dy] of [[-40, -18], [30, 12], [55, -22], [-60, 22]]) {
-      ellipse(ctx, r.x + r.w / 2 + dx, r.y + r.h / 2 + dy, 7, 3);
-      ctx.fill();
-    }
-  }
-  const c = bedCenter(i);
-  if (bed.withered) {
-    ctx.strokeStyle = '#8a7a5a';
-    ctx.lineWidth = 3;
-    ctx.beginPath(); ctx.moveTo(c.x - 12, c.y + 8); ctx.lineTo(c.x, c.y - 12); ctx.lineTo(c.x + 12, c.y + 8); ctx.stroke();
-  } else if (bed.crop) {
-    drawCrop(ctx, bed, c.x, c.y + 6);
-    if (bed.aphid) {
-      ctx.fillStyle = '#2e2a1e';
-      ctx.beginPath(); ctx.arc(c.x + 34, c.y - 22, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#2e2a1e'; ctx.lineWidth = 1.5;
-      for (const a of [-0.6, 0, 0.6]) {
-        ctx.beginPath(); ctx.moveTo(c.x + 34, c.y - 24); ctx.lineTo(c.x + 34 + Math.sin(a) * 8, c.y - 32); ctx.stroke();
-      }
-    }
-    if (bed.moisture <= 0.5 && !isMature(bed)) {
-      // A dry bed shows a little blue droplet asking for water.
-      ctx.fillStyle = '#5fb8e0';
-      ctx.beginPath();
-      ctx.arc(c.x + 62, c.y - 26, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.moveTo(c.x + 62, c.y - 38);
-      ctx.lineTo(c.x + 55, c.y - 26);
-      ctx.lineTo(c.x + 69, c.y - 26);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (bed.weed) {
-    ctx.strokeStyle = '#4d8a2f';
-    ctx.lineWidth = 3;
-    for (const [wx, wy, s] of [[-30, 0, 1], [0, -8, 1.2], [30, 2, 0.9]]) {
-      ctx.beginPath(); ctx.moveTo(c.x + wx, c.y + wy + 10);
-      ctx.quadraticCurveTo(c.x + wx - 6, c.y + wy - 8, c.x + wx - 10, c.y + wy - 16);
-      ctx.moveTo(c.x + wx, c.y + wy + 10);
-      ctx.quadraticCurveTo(c.x + wx + 2, c.y + wy - 10, c.x + wx + 4, c.y + wy - 18);
-      ctx.moveTo(c.x + wx, c.y + wy + 10);
-      ctx.quadraticCurveTo(c.x + wx + 8, c.y + wy - 6, c.x + wx + 12, c.y + wy - 14);
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-}
-
-function drawPond(ctx, world) {
-  const t = world.time;
-  ctx.save();
-  ellipse(ctx, POND.x, POND.y, POND.rx, POND.ry);
-  ctx.fillStyle = '#5fb8e0';
-  ctx.fill();
-  ctx.strokeStyle = '#3a8fb8';
-  ctx.lineWidth = 3;
-  ctx.stroke();
+function drawPond(ctx, state, pal, time) {
+  // Animated ripples: expanding rings that loop.
+  ellipse(ctx, POND.x, POND.y, POND.rx, POND.ry, '#3f8fbf');
+  ellipse(ctx, POND.x, POND.y, POND.rx - 10, POND.ry - 8, '#5fb2de');
   ctx.strokeStyle = 'rgba(255,255,255,0.55)';
   ctx.lineWidth = 2;
-  for (let k = 0; k < 3; k++) {
-    const ph = (t * 0.35 + k / 3) % 1;
-    ellipse(ctx, POND.x, POND.y, POND.rx * 0.25 + ph * POND.rx * 0.6, (POND.ry * 0.25 + ph * POND.ry * 0.6) * 0.55);
-    ctx.globalAlpha = 0.7 * (1 - ph);
+  for (let i = 0; i < 3; i++) {
+    const ph = ((time * 0.25 + i / 3) % 1);
+    ctx.beginPath();
+    ctx.ellipse(POND.x, POND.y, POND.rx * (0.25 + 0.65 * ph), POND.ry * (0.25 + 0.65 * ph), 0, 0, Math.PI * 2);
+    ctx.globalAlpha = 0.5 * (1 - ph);
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  // A couple of lily pads.
-  ctx.fillStyle = '#3f9e3a';
-  ellipse(ctx, POND.x - 42, POND.y + 12, 12, 6); ctx.fill();
-  ellipse(ctx, POND.x + 48, POND.y - 8, 10, 5); ctx.fill();
-  ctx.fillStyle = '#f2a7c3';
-  ctx.beginPath(); ctx.arc(POND.x - 42, POND.y + 8, 3, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#2e5a8a';
-  ctx.font = 'bold 12px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('pond', POND.x, POND.y + POND.ry + 16);
-  ctx.restore();
+  // Lily pads and reeds.
+  ellipse(ctx, POND.x - 52, POND.y + 18, 22, 10, '#3f9e4d');
+  ellipse(ctx, POND.x + 58, POND.y - 12, 18, 8, '#3f9e4d');
+  ctx.strokeStyle = '#2f7d3a';
+  ctx.lineWidth = 3;
+  for (const [rx, ry] of [[POND.x - 118, POND.y - 30], [POND.x - 108, POND.y - 18], [POND.x + 112, POND.y + 28]]) {
+    ctx.beginPath();
+    ctx.moveTo(rx, ry);
+    ctx.lineTo(rx + 4, ry - 26);
+    ctx.stroke();
+  }
+  text(ctx, 'POND', POND.x, POND.y - POND.ry - 8, `bold 13px ${FONT}`, '#2b6b8f', 'center');
+  text(ctx, 'refills your can', POND.x, POND.y + POND.ry + 18, `12px ${FONT}`, '#2b6b8f', 'center');
 }
 
-function drawStall(ctx, world) {
-  const s = STALL;
-  ctx.save();
-  // Awning.
-  ctx.fillStyle = '#e23b2e';
-  rr(ctx, s.x, s.y, s.w, 34, 6); ctx.fill();
-  ctx.fillStyle = '#fff6e0';
-  for (let k = 0; k < 4; k++) {
-    ctx.fillRect(s.x + 8 + k * 30, s.y, 15, 34);
-  }
-  // Posts and counter.
-  ctx.fillStyle = '#7a5230';
-  ctx.fillRect(s.x + 6, s.y + 34, 8, 78);
-  ctx.fillRect(s.x + s.w - 14, s.y + 34, 8, 78);
-  ctx.fillStyle = '#a4713d';
-  rr(ctx, s.x, s.y + 100, s.w, 46, 6); ctx.fill();
-  ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 2; ctx.stroke();
-  // Goods on the counter: seed jars and a pumpkin.
-  ctx.fillStyle = '#e07b2a'; ctx.beginPath(); ctx.arc(s.x + 26, s.y + 92, 9, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e23b2e'; ctx.beginPath(); ctx.arc(s.x + 52, s.y + 92, 8, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#f08c1e'; ctx.beginPath(); ctx.arc(s.x + 78, s.y + 90, 11, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#9ed68a'; ctx.beginPath(); ctx.arc(s.x + 102, s.y + 92, 8, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#fff6e0';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('MARKET', s.x + s.w / 2, s.y + 132);
-  ctx.restore();
-}
-
-function drawTree(ctx, world, season) {
-  const pal = palette(season);
-  ctx.save();
-  ctx.fillStyle = pal.treeTrunk;
-  ctx.fillRect(TREE.x - 6, TREE.y, 12, 44);
-  ctx.fillStyle = pal.tree;
-  ctx.beginPath(); ctx.arc(TREE.x, TREE.y - 8, 34, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(TREE.x - 24, TREE.y + 8, 22, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(TREE.x + 24, TREE.y + 8, 22, 0, Math.PI * 2); ctx.fill();
-  if (season === 'Winter') {
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.beginPath(); ctx.arc(TREE.x, TREE.y - 30, 26, Math.PI, 0); ctx.fill();
-  }
-  ctx.restore();
-}
-
-function drawPlayer(ctx, world) {
-  const p = world.player;
-  const bob = p.walking ? Math.sin(world.time * 14) * 2 : Math.sin(world.time * 2) * 0.8;
-  ctx.save();
-  ctx.translate(p.x, p.y + bob * 0.3);
-  // Shadow.
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ellipse(ctx, 0, 12, 16, 6); ctx.fill();
-  // Body: blue overalls.
-  ctx.fillStyle = '#4a7ec2';
-  rr(ctx, -10, -12, 20, 20, 6); ctx.fill();
-  // Head.
-  ctx.fillStyle = '#f2c9a0';
-  ctx.beginPath(); ctx.arc(0, -20, 10, 0, Math.PI * 2); ctx.fill();
-  // Straw hat.
-  ctx.fillStyle = '#e8c85a';
-  ellipse(ctx, 0, -24, 16, 5); ctx.fill();
-  ctx.beginPath(); ctx.arc(0, -26, 8, Math.PI, 0); ctx.fill();
-  ctx.fillStyle = '#c94f42';
-  ctx.fillRect(-8, -28, 16, 3);
-  // Watering can when watering.
-  if (p.watering) {
-    ctx.save();
-    ctx.translate(14 * p.facing, -6);
-    ctx.rotate(p.facing * -0.5);
-    ctx.fillStyle = '#7a8a99';
-    rr(ctx, -4, -6, 16, 12, 3); ctx.fill();
-    ctx.strokeStyle = '#5a6a79'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.moveTo(12, -2); ctx.lineTo(24, 6); ctx.stroke();
-    ctx.restore();
-  }
-  ctx.restore();
-}
-
-function drawWeather(ctx, world) {
-  for (const p of world.weather) {
-    ctx.save();
-    ctx.translate(p.x, p.y);
-    ctx.rotate(p.rot);
-    if (p.kind === 'snow') {
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath(); ctx.arc(0, 0, p.size, 0, Math.PI * 2); ctx.fill();
-    } else if (p.kind === 'mote') {
-      ctx.fillStyle = 'rgba(255,248,192,0.8)';
-      ctx.beginPath(); ctx.arc(0, 0, p.size * 0.5, 0, Math.PI * 2); ctx.fill();
-    } else {
-      ctx.fillStyle = p.color;
-      ctx.globalAlpha = 0.85;
-      ctx.beginPath(); ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.restore();
-  }
-  for (const b of world.butterflies) {
-    const flap = Math.sin(b.t * 18) * 0.7;
-    ctx.save();
-    ctx.translate(b.x, b.y);
-    ctx.fillStyle = b.color;
-    ctx.beginPath(); ctx.ellipse(-4, 0, 5, 3 + flap * 2, -0.4, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.ellipse(4, 0, 5, 3 + flap * 2, 0.4, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-  for (const f of world.fireflies) {
-    ctx.save();
-    ctx.globalAlpha = 0.25 + 0.55 * f.glow;
-    ctx.fillStyle = '#ffe98a';
-    ctx.beginPath(); ctx.arc(f.x, f.y, 3, 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 0.12 + 0.2 * f.glow;
-    ctx.beginPath(); ctx.arc(f.x, f.y, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.restore();
-  }
-}
-
-function panel(ctx, x, y, w, h) {
-  ctx.fillStyle = 'rgba(20,40,20,0.55)';
-  rr(ctx, x, y, w, h, 12);
+function drawBed(ctx, bed, pal, time) {
+  const wet = bed.moisture > 30;
+  rr(ctx, bed.x, bed.y, bed.w, bed.h, 12);
+  ctx.fillStyle = wet ? '#6b4526' : pal.soil;
   ctx.fill();
-}
-
-function drawCalendar(ctx, world) {
-  const season = seasonOf(world);
-  panel(ctx, 8, 8, 492, 96);
-  const bw = 112;
-  for (let s = 0; s < 4; s++) {
-    const x = 16 + s * 122;
-    const cur = SEASON_NAMES[s] === season;
-    ctx.fillStyle = cur ? '#ffd94d' : 'rgba(255,255,255,0.16)';
-    rr(ctx, x, 16, bw, 46, 8); ctx.fill();
-    ctx.fillStyle = cur ? '#4a3510' : '#e8f7d8';
-    ctx.font = 'bold 15px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(SEASON_NAMES[s], x + bw / 2, 36);
-    for (let d = 0; d < 3; d++) {
-      const dayNum = s * 3 + d + 1;
-      const dx = x + 26 + d * 30;
-      ctx.fillStyle = dayNum < world.day ? '#8fe08a' : dayNum === world.day ? '#ff5a4a' : 'rgba(255,255,255,0.45)';
-      ctx.beginPath(); ctx.arc(dx, 50, 6, 0, Math.PI * 2); ctx.fill();
-    }
+  ctx.strokeStyle = pal.soilDark;
+  ctx.lineWidth = 3;
+  ctx.stroke();
+  // Furrows.
+  ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+  ctx.lineWidth = 2;
+  for (let i = 1; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(bed.x + 10, bed.y + (bed.h / 3) * i);
+    ctx.lineTo(bed.x + bed.w - 10, bed.y + (bed.h / 3) * i);
+    ctx.stroke();
   }
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 16px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(`Day ${world.day} of 12  ·  ${season}`, 16, 86);
-  if (world.hint) {
-    ctx.fillStyle = 'rgba(20,40,20,0.55)';
-    const tw = ctx.measureText(world.hint).width;
-    rr(ctx, 8, 112, tw + 28, 26, 8); ctx.fill();
-    ctx.fillStyle = '#ffe98a';
-    ctx.font = '14px sans-serif';
-    ctx.fillText(world.hint, 20, 130);
-  }
-}
-const SEASON_NAMES = ['Spring', 'Summer', 'Autumn', 'Winter'];
+  // Moisture bar under the bed.
+  ctx.fillStyle = 'rgba(0,0,0,0.25)';
+  ctx.fillRect(bed.x + 8, bed.y + bed.h - 10, bed.w - 16, 5);
+  ctx.fillStyle = bed.moisture > 50 ? '#4db2e8' : bed.moisture > 15 ? '#7cc4e8' : '#c98f4d';
+  ctx.fillRect(bed.x + 8, bed.y + bed.h - 10, (bed.w - 16) * (bed.moisture / 100), 5);
 
-function drawCoinsPanel(ctx, world) {
-  panel(ctx, 948, 8, 324, 96);
-  ctx.fillStyle = '#ffd94d';
-  ctx.beginPath(); ctx.arc(976, 34, 13, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#b8860b';
-  ctx.font = 'bold 13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText('¢', 976, 39);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 22px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText(`${world.coins} coins`, 998, 42);
-  ctx.fillStyle = 'rgba(255,255,255,0.75)';
-  ctx.font = '13px sans-serif';
-  ctx.fillText(`goal ${GOAL_COINS} by Winter's end`, 998, 62);
-  // Water bar (the can).
-  ctx.fillStyle = 'rgba(255,255,255,0.25)';
-  rr(ctx, 998, 74, 200, 12, 6); ctx.fill();
-  ctx.fillStyle = '#5fb8e0';
-  rr(ctx, 998, 74, 200 * (world.can / 100), 12, 6); ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '13px sans-serif';
-  ctx.fillText('water', 1206, 85);
-  // Flying coins on a sale.
-  for (const c of world.coinsFlying) {
-    const t = c.t / c.dur;
-    const x = c.x + (976 - c.x) * t;
-    const y = c.y + (34 - c.y) * t - Math.sin(t * Math.PI) * 60;
-    ctx.fillStyle = '#ffd94d';
-    ctx.beginPath(); ctx.arc(x, y, 9, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#b8860b';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('¢', x, y + 3.5);
-  }
-}
-
-function drawSeedPanel(ctx, world) {
-  panel(ctx, 8, 668, 492, 92);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 14px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('SEEDS  (1-4 pick · F plant)', 20, 690);
-  for (let k = 0; k < 4; k++) {
-    const key = CROP_ORDER[k];
-    const def = CROPS[key];
-    const x = 18 + k * 120;
-    const sel = world.selectedSeed === key;
-    ctx.fillStyle = sel ? '#ffd94d' : 'rgba(255,255,255,0.16)';
-    rr(ctx, x, 698, 110, 56, 10); ctx.fill();
-    ctx.fillStyle = def.seedColor;
-    ctx.beginPath(); ctx.arc(x + 18, 716, 8, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = sel ? '#4a3510' : '#ffffff';
-    ctx.font = 'bold 13px sans-serif';
-    ctx.fillText(`${k + 1} ${def.name}`, x + 32, 720);
-    ctx.fillStyle = sel ? '#6a4a10' : 'rgba(255,255,255,0.8)';
-    ctx.font = '12px sans-serif';
-    ctx.fillText(`×${world.seeds[key]} · ${def.seedCost}¢ · sells ${def.sell}¢`, x + 12, 742);
-  }
-}
-
-function drawHarvestPanel(ctx, world) {
-  panel(ctx, 900, 668, 372, 92);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 14px sans-serif';
-  ctx.textAlign = 'left';
-  ctx.fillText('HARVEST  (S sell at the stall)', 916, 690);
-  ctx.fillStyle = '#ffe98a';
-  ctx.font = 'bold 14px sans-serif';
-  ctx.textAlign = 'right';
-  ctx.fillText(`worth ${pouchWorth(world)}¢`, 1256, 690);
-  ctx.textAlign = 'left';
-  for (let k = 0; k < 4; k++) {
-    const key = CROP_ORDER[k];
-    const def = CROPS[key];
-    const x = 916 + k * 88;
-    ctx.fillStyle = def.seedColor;
-    ctx.beginPath(); ctx.arc(x + 10, 716, 9, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 15px sans-serif';
-    ctx.fillText(`×${world.pouch[key]}`, x + 26, 721);
-    ctx.fillStyle = 'rgba(255,255,255,0.7)';
-    ctx.font = '12px sans-serif';
-    ctx.fillText(def.name, x + 4, 744);
-  }
-}
-
-function drawHintBar(ctx, world) {
-  const msg = 'E (hold) — water a bed  ·  F — plant the picked seed  ·  Space — shoo aphids, clear weeds  ·  B — buy seeds  ·  S — sell harvest';
-  ctx.fillStyle = 'rgba(20,40,20,0.55)';
-  const tw = ctx.measureText(msg).width;
-  rr(ctx, (W - tw) / 2 - 16, 762, tw + 32, 26, 10); ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.font = '13px sans-serif';
-  ctx.textAlign = 'center';
-  ctx.fillText(msg, W / 2, 780);
-}
-
-function drawTitle(ctx, world) {
-  ctx.fillStyle = 'rgba(20,40,20,0.72)';
-  ctx.fillRect(0, 0, W, H);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffe98a';
-  ctx.font = 'bold 64px sans-serif';
-  ctx.fillText('Bloomhollow', W / 2, 210);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '26px sans-serif';
-  ctx.fillText('A gardening game — tend 12 beds through a 12-day year', W / 2, 258);
-  ctx.font = 'bold 22px sans-serif';
-  ctx.fillStyle = '#ffd94d';
-  ctx.fillText(`Earn ${GOAL_COINS} coins by the end of Winter to fund the harvest festival`, W / 2, 306);
-  ctx.fillStyle = 'rgba(255,255,255,0.9)';
-  ctx.font = '18px sans-serif';
-  const lines = [
-    'W A S D — walk      1-4 — pick a seed      F — plant / harvest',
-    'Hold E — water      Space — shoo aphids, clear weeds',
-    'B — buy seeds at the stall      S — sell the harvest',
-    'P — pause      M — mute      R — restart',
-  ];
-  lines.forEach((l, i) => ctx.fillText(l, W / 2, 360 + i * 30));
-  const pulse = 0.65 + 0.35 * Math.sin(world.time * 3.2);
-  ctx.globalAlpha = pulse;
-  ctx.fillStyle = '#ffe98a';
-  ctx.font = 'bold 24px sans-serif';
-  ctx.fillText('Click or press ENTER to start', W / 2, 530);
-  ctx.globalAlpha = 1;
-  ctx.fillStyle = 'rgba(255,255,255,0.65)';
-  ctx.font = '15px sans-serif';
-  ctx.fillText('Spring carrots, summer tomatoes, autumn pumpkins, winter lettuce —', W / 2, 580);
-  ctx.fillText('each crop grows fastest in its own season. Keep the beds watered!', W / 2, 602);
-}
-
-function drawSummary(ctx, world) {
-  const s = world.summary;
-  if (!s) return;
-  // The tally counts up over the first second of the summary.
-  const tally = Math.min(1, Math.max(0, (world.time - (world.summaryAt || 0)) / 0.9));
-  ctx.fillStyle = 'rgba(20,40,20,0.6)';
-  ctx.fillRect(0, 0, W, H);
-  const bw = 520, bh = 300;
-  const x = (W - bw) / 2, y = (H - bh) / 2;
-  ctx.fillStyle = '#fff6e0';
-  rr(ctx, x, y, bw, bh, 16); ctx.fill();
-  ctx.strokeStyle = '#c9a24e'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#4a3510';
-  ctx.font = 'bold 30px sans-serif';
-  ctx.fillText(`Dawn of Day ${s.day + 1}`, W / 2, y + 52);
-  ctx.font = '20px sans-serif';
-  ctx.fillStyle = '#5a4a2a';
-  ctx.fillText(`Day ${s.day} is done — dawn of day ${s.day + 1}`, W / 2, y + 88);
-  ctx.textAlign = 'left';
-  ctx.font = '19px sans-serif';
-  const rows = [
-    [`Coins earned`, `+${Math.round(s.coinsEarned * tally)}¢`],
-    [`Crops grown`, `${Math.round(s.cropsGrown * tally)}`],
-    [`Beds withered`, `${Math.round(s.withered * tally)}`],
-  ];
-  if (s.bonus > 0) rows.push([`Season-turn bonus`, `+${Math.round(s.bonus * tally)}¢`]);
-  rows.forEach(([label, val], i) => {
-    ctx.fillStyle = '#5a4a2a';
-    ctx.fillText(label, x + 60, y + 130 + i * 34);
-    ctx.fillStyle = '#b8860b';
-    ctx.font = 'bold 19px sans-serif';
-    ctx.fillText(val, x + bw - 130, y + 130 + i * 34);
-    ctx.font = '19px sans-serif';
-  });
-  ctx.textAlign = 'center';
-  const pulse = 0.65 + 0.35 * Math.sin(world.time * 3.2);
-  ctx.globalAlpha = pulse;
-  ctx.fillStyle = '#4a7ec2';
-  ctx.font = 'bold 19px sans-serif';
-  ctx.fillText('Press ENTER or click to start the new day', W / 2, y + bh - 28);
-  ctx.globalAlpha = 1;
-}
-
-function drawPaused(ctx, world) {
-  ctx.fillStyle = 'rgba(20,40,20,0.6)';
-  ctx.fillRect(0, 0, W, H);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 44px sans-serif';
-  ctx.fillText('Paused', W / 2, H / 2 - 10);
-  ctx.font = '19px sans-serif';
-  ctx.fillText('P to resume · R to restart', W / 2, H / 2 + 30);
-}
-
-function drawEnd(ctx, world, won) {
-  ctx.fillStyle = won ? 'rgba(30,60,20,0.78)' : 'rgba(50,30,20,0.78)';
-  ctx.fillRect(0, 0, W, H);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = won ? '#ffe98a' : '#ffb347';
-  ctx.font = 'bold 52px sans-serif';
-  ctx.fillText(won ? 'The festival is funded!' : 'The festival falls short…', W / 2, 300);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '24px sans-serif';
-  ctx.fillText(
-    won
-      ? `You earned ${world.coins} coins — Bloomhollow celebrates all Winter long.`
-      : `You earned ${world.coins} of ${GOAL_COINS} coins. The garden will try again next year.`,
-    W / 2, 352,
-  );
-  const pulse = 0.65 + 0.35 * Math.sin(world.time * 3.2);
-  ctx.globalAlpha = pulse;
-  ctx.font = 'bold 21px sans-serif';
-  ctx.fillStyle = '#ffe98a';
-  ctx.fillText('Press R or ENTER to play again', W / 2, 420);
-  ctx.globalAlpha = 1;
-}
-
-export function render(ctx, world, nearest) {
-  const season = seasonOf(world);
-  const pal = palette(season);
-  // Lawn: checkerboard grass.
-  const tile = 80;
-  for (let ty = 0; ty < H / tile; ty++) {
-    for (let tx = 0; tx < W / tile; tx++) {
-      ctx.fillStyle = (tx + ty) % 2 === 0 ? pal.grassA : pal.grassB;
-      ctx.fillRect(tx * tile, ty * tile, tile, tile);
-    }
-  }
-  // Soft daylight wash.
-  ctx.fillStyle = pal.light;
-  ctx.fillRect(0, 0, W, H);
-  // Summer sun, clear of the coins panel.
-  if (season === 'Summer') {
-    ctx.fillStyle = 'rgba(255,240,150,0.9)';
-    ctx.beginPath(); ctx.arc(880, 60, 26, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,240,150,0.7)';
-    ctx.lineWidth = 3;
-    for (let k = 0; k < 8; k++) {
-      const a = (k / 8) * Math.PI * 2 + world.time * 0.05;
+  if (bed.weed) {
+    ctx.strokeStyle = '#2e5d23';
+    ctx.lineWidth = 2.5;
+    for (let i = 0; i < 5; i++) {
+      const wx = bed.x + 30 + i * 26;
+      const wy = bed.y + bed.h / 2 + (i % 2) * 8 - 4;
       ctx.beginPath();
-      ctx.moveTo(880 + Math.cos(a) * 34, 60 + Math.sin(a) * 34);
-      ctx.lineTo(880 + Math.cos(a) * 46, 60 + Math.sin(a) * 46);
+      ctx.moveTo(wx, wy + 12);
+      ctx.lineTo(wx - 6, wy - 8);
+      ctx.moveTo(wx, wy + 12);
+      ctx.lineTo(wx, wy - 12);
+      ctx.moveTo(wx, wy + 12);
+      ctx.lineTo(wx + 6, wy - 8);
       ctx.stroke();
     }
   }
-  drawTree(ctx, world, season);
-  drawPond(ctx, world);
-  drawStall(ctx, world);
-  for (let i = 0; i < world.beds.length; i++) drawBed(ctx, world, i, nearest);
-  // Particles under the player.
-  for (const pt of world.particles) {
+
+  if (bed.crop) drawCrop(ctx, bed, time);
+  if (bed.aphid) drawAphid(ctx, bed);
+}
+
+function drawCrop(ctx, bed, time) {
+  const def = CROPS[bed.crop.kind];
+  const stage = stageOf(bed.crop.progress);
+  const cx = bed.cx;
+  const cy = bed.cy + 6;
+  let scale = 1;
+  if (bed.popT > 0) scale = 1 + 0.35 * Math.sin(Math.PI * (1 - bed.popT / 0.35));
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.scale(scale, scale);
+  const golden = bed.crop.golden;
+  const leaf = golden ? '#d9b23a' : def.leaf;
+  const fruit = golden ? '#ffd94d' : def.fruit;
+  const fruitDark = golden ? '#c99a1e' : def.fruitDark;
+
+  if (stage === 0) {
+    // Sprout: two small leaves.
+    ctx.strokeStyle = leaf;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 6);
+    ctx.lineTo(0, -6);
+    ctx.stroke();
+    ellipse(ctx, -7, -8, 7, 4, leaf);
+    ellipse(ctx, 7, -8, 7, 4, leaf);
+  } else if (stage === 1) {
+    ctx.strokeStyle = leaf;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, 10);
+    ctx.lineTo(0, -8);
+    ctx.stroke();
+    for (const [dx, dy, r] of [[-12, -10, 9], [12, -10, 9], [0, -16, 10]]) {
+      ellipse(ctx, dx, dy, r, r * 0.55, leaf);
+    }
+  } else if (stage === 2) {
+    for (const [dx, dy, r] of [[-16, -8, 12], [16, -8, 12], [0, -18, 13], [-8, -2, 10], [8, -2, 10]]) {
+      ellipse(ctx, dx, dy, r, r * 0.6, leaf);
+    }
+    if (bed.crop.kind === 'carrot') {
+      circle(ctx, -8, 8, 5, fruit);
+      circle(ctx, 8, 8, 5, fruit);
+    } else if (bed.crop.kind === 'tomato') {
+      circle(ctx, -10, 0, 5, '#7fae4e');
+      circle(ctx, 10, 0, 5, '#7fae4e');
+    } else if (bed.crop.kind === 'pumpkin') {
+      circle(ctx, 0, 6, 9, fruit);
+    } else {
+      ellipse(ctx, 0, 2, 14, 9, def.fruit);
+    }
+  } else {
+    // Mature: clearly different per crop.
+    if (bed.crop.kind === 'carrot') {
+      for (const [dx, dy] of [[-22, 0], [0, -2], [22, 0]]) {
+        ctx.fillStyle = fruit;
+        ctx.beginPath();
+        ctx.moveTo(dx - 7, dy - 2);
+        ctx.lineTo(dx + 7, dy - 2);
+        ctx.lineTo(dx, dy + 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = fruitDark;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      for (const dx of [-22, 0, 22]) {
+        ellipse(ctx, dx - 5, -10, 8, 4, leaf);
+        ellipse(ctx, dx + 5, -10, 8, 4, leaf);
+      }
+    } else if (bed.crop.kind === 'tomato') {
+      ellipse(ctx, 0, 0, 26, 14, leaf);
+      for (const [dx, dy] of [[-14, -4], [2, 4], [14, -6], [-2, -8]]) {
+        circle(ctx, dx, dy, 8, fruit);
+        circle(ctx, dx - 2, dy - 2, 2.5, '#ff8a7a');
+      }
+    } else if (bed.crop.kind === 'pumpkin') {
+      circle(ctx, 0, 2, 22, fruit);
+      ctx.strokeStyle = fruitDark;
+      ctx.lineWidth = 2;
+      for (const off of [-10, 0, 10]) {
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 10 + Math.abs(off) * 0.4, 20, 0, -Math.PI / 2.4, Math.PI / 2.4);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = '#4a7d2e';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, -18);
+      ctx.quadraticCurveTo(4, -26, 10, -24);
+      ctx.stroke();
+    } else {
+      // Frost lettuce: a full pale-green head.
+      for (const r of [20, 15, 10]) {
+        circle(ctx, 0, 0, r, r === 20 ? def.leaf : r === 15 ? def.fruit : '#d8f2c0');
+      }
+    }
+  }
+  if (golden) {
+    // Golden sparkle: a bright outline and twinkling stars.
+    ctx.strokeStyle = 'rgba(255, 217, 77, 0.9)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 30, 0, Math.PI * 2);
+    ctx.stroke();
+    const tw = 0.5 + 0.5 * Math.sin(time * 6);
+    ctx.fillStyle = `rgba(255, 217, 77, ${0.4 + 0.6 * tw})`;
+    for (const [sx, sy] of [[-26, -22], [24, -26], [28, 14]]) {
+      ctx.fillRect(sx - 2, sy - 2, 4, 4);
+    }
+  }
+  ctx.restore();
+}
+
+function drawAphid(ctx, bed) {
+  const x = bed.cx + 18;
+  const y = bed.cy - 18;
+  circle(ctx, x, y, 6, '#2b2b2b');
+  ctx.strokeStyle = '#2b2b2b';
+  ctx.lineWidth = 1.5;
+  for (const [dx, dy] of [[-6, -4], [-6, 4], [6, -4], [6, 4], [-8, 0], [8, 0]]) {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx, y + dy);
+    ctx.stroke();
+  }
+  circle(ctx, x + 4, y - 3, 1.5, '#ff5a5a');
+  text(ctx, '!', x + 14, y - 8, `bold 16px ${FONT}`, '#c22');
+}
+
+function drawStall(ctx, state, near) {
+  const { x, y, w, h } = STALL;
+  // Awning.
+  for (let i = 0; i < 6; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#c0392b' : '#fdf6e3';
+    ctx.fillRect(x + i * (w / 6), y - 34, w / 6, 34);
+  }
+  ctx.fillStyle = '#8a5a2b';
+  ctx.fillRect(x, y, w, h - 20);
+  ctx.fillStyle = '#a06a35';
+  ctx.fillRect(x, y, w, 14);
+  // Baskets of produce.
+  const baskets = [['#e8821e', 30], ['#e23b2e', 90], ['#f08c1a', 150], ['#a8e08a', 210]];
+  for (const [color, bx] of baskets) {
+    ctx.fillStyle = '#6e4a2c';
+    ctx.fillRect(x + bx, y + 52, 44, 22);
+    for (let i = 0; i < 3; i++) circle(ctx, x + bx + 10 + i * 12, y + 50, 8, color);
+  }
+  text(ctx, 'MARKET', x + w / 2, y + 108, `bold 20px ${FONT}`, '#fdf6e3', 'center');
+  text(ctx, near ? 'B — buy seed · S — sell harvest' : 'Market stall', x + w / 2, y + 132, `14px ${FONT}`, '#f2d8a0', 'center');
+  if (near) {
+    ctx.strokeStyle = '#ffd94d';
+    ctx.lineWidth = 3;
+    rr(ctx, x - 6, y - 40, w + 12, h + 14, 10);
+    ctx.stroke();
+  }
+}
+
+function drawPlayer(ctx, state, time) {
+  const p = state.player;
+  const bob = p.moving ? Math.sin(p.walkPhase) * 2 : 0;
+  // Shadow.
+  ellipse(ctx, p.x, p.y + 16, 18, 6, 'rgba(0,0,0,0.25)');
+  // Body: green apron tunic.
+  ctx.fillStyle = '#3f7d3a';
+  rr(ctx, p.x - 11, p.y - 8 + bob, 22, 22, 8);
+  ctx.fill();
+  ctx.fillStyle = '#5a9e4d';
+  ctx.fillRect(p.x - 11, p.y - 8 + bob, 22, 8);
+  // Head and straw hat.
+  circle(ctx, p.x, p.y - 16 + bob, 11, '#f2c89b');
+  ctx.fillStyle = '#e8c95a';
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y - 22 + bob, 18, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#d9b23a';
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y - 26 + bob, 10, 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Eyes look the way Wren faces.
+  circle(ctx, p.x + p.facing * 4, p.y - 17 + bob, 1.6, '#222');
+  // Watering can in hand while watering.
+  if (p.watering) {
+    ctx.fillStyle = '#4a7fb5';
+    rr(ctx, p.x + p.facing * 12, p.y - 2 + bob, 16, 12, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#4a7fb5';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(p.x + p.facing * 26, p.y + 2 + bob);
+    ctx.lineTo(p.x + p.facing * 38, p.y + 14 + bob);
+    ctx.stroke();
+  }
+}
+
+// ---------------------------------------------------------------- weather & critters
+
+function drawWeather(ctx, view, seasonName) {
+  for (const p of view.weather) {
+    if (seasonName === 'winter') {
+      circle(ctx, p.x, p.y, p.size, 'rgba(255,255,255,0.9)');
+    } else if (seasonName === 'spring') {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.size, p.size * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    } else if (seasonName === 'autumn') {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.globalAlpha = 0.9;
+      ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+      ctx.restore();
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function drawButterflies(ctx, view, time) {
+  for (const b of view.butterflies) {
+    const x = b.x + Math.sin(time * b.speed + b.phase) * 40;
+    const y = b.y + Math.cos(time * b.speed * 0.8 + b.phase) * 18;
+    const flap = Math.sin(time * 10 + b.phase) * 0.7;
     ctx.save();
-    ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
-    ctx.fillStyle = pt.color;
-    ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill();
+    ctx.translate(x, y);
+    ctx.fillStyle = b.color;
+    ctx.beginPath();
+    ctx.ellipse(-5, 0, 6, 4 + flap * 3, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(5, 0, 6, 4 + flap * 3, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#333';
+    ctx.fillRect(-1, -4, 2, 8);
     ctx.restore();
   }
-  drawPlayer(ctx, world);
-  drawWeather(ctx, world);
-  // Title pill.
-  ctx.fillStyle = 'rgba(20,40,20,0.55)';
-  const title = 'Bloomhollow — a gardening game';
-  ctx.font = 'bold 15px sans-serif';
-  const tw = ctx.measureText(title).width;
-  rr(ctx, (W - tw) / 2 - 14, 8, tw + 28, 30, 10); ctx.fill();
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.fillText(title, W / 2, 28);
-  drawCalendar(ctx, world);
-  drawCoinsPanel(ctx, world);
-  drawSeedPanel(ctx, world);
-  drawHarvestPanel(ctx, world);
-  if (world.state === 'play' || world.state === 'paused') drawHintBar(ctx, world);
-  if (world.state === 'title') drawTitle(ctx, world);
-  if (world.state === 'summary') drawSummary(ctx, world);
-  if (world.state === 'paused') drawPaused(ctx, world);
-  if (world.state === 'won') drawEnd(ctx, world, true);
-  if (world.state === 'lost') drawEnd(ctx, world, false);
+}
+
+function drawFireflies(ctx, view, time) {
+  for (const f of view.fireflies) {
+    const x = f.x + Math.sin(time * 0.5 + f.phase) * 30;
+    const y = f.y + Math.cos(time * 0.4 + f.phase) * 20;
+    const glow = 0.35 + 0.65 * Math.max(0, Math.sin(time * 2 + f.phase * 3));
+    ctx.fillStyle = `rgba(255, 240, 130, ${glow})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 3 + glow * 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgba(255, 240, 130, ${glow * 0.9})`;
+    ctx.beginPath();
+    ctx.arc(x, y, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawParticles(ctx, state) {
+  for (const b of state.bursts) {
+    const k = b.t / 0.7;
+    for (let i = 0; i < b.n; i++) {
+      const a = (i / b.n) * Math.PI * 2;
+      const r = 12 + k * 46;
+      ctx.globalAlpha = 1 - k;
+      circle(ctx, b.x + Math.cos(a) * r, b.y + Math.sin(a) * r - k * 18, 3.5, b.color);
+    }
+  }
+  ctx.globalAlpha = 1;
+  for (const d of state.waterDrops) {
+    ctx.globalAlpha = 1 - d.t / 0.6;
+    circle(ctx, d.x, d.y, 2.5, '#7cc4e8');
+  }
+  ctx.globalAlpha = 1;
+  for (const c of state.coinsFlying) {
+    if (c.t < c.delay) continue;
+    const k = Math.min(1, (c.t - c.delay) / c.dur);
+    const e = 1 - (1 - k) * (1 - k);
+    const x = c.x + (36 - c.x) * e;
+    const y = c.y + (36 - c.y) * e - Math.sin(k * Math.PI) * 60;
+    circle(ctx, x, y, 8, '#ffd94d');
+    ctx.strokeStyle = '#c99a1e';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(x, y, 8, 0, Math.PI * 2);
+    ctx.stroke();
+    text(ctx, '¢', x, y + 4, `bold 11px ${FONT}`, '#8a6d1a', 'center');
+  }
+}
+
+// ---------------------------------------------------------------- HUD
+
+function drawCalendar(ctx, state) {
+  const x0 = 1055;
+  const y0 = 8;
+  const bw = 50;
+  const bh = 56;
+  for (let s = 0; s < 4; s++) {
+    const x = x0 + s * (bw + 4);
+    const name = SEASONS[s];
+    const cur = season(state) === name;
+    ctx.fillStyle = cur ? 'rgba(255,255,255,0.92)' : 'rgba(255,255,255,0.16)';
+    rr(ctx, x, y0, bw, bh, 8);
+    ctx.fill();
+    if (cur) {
+      ctx.strokeStyle = '#ffd94d';
+      ctx.lineWidth = 2.5;
+      rr(ctx, x, y0, bw, bh, 8);
+      ctx.stroke();
+    }
+    text(ctx, SEASON_NAMES[name][0], x + bw / 2, y0 + 16, `bold 13px ${FONT}`, cur ? '#333' : '#fff', 'center');
+    for (let d = 0; d < 3; d++) {
+      const dayNum = s * 3 + d + 1;
+      const dx = x + 12 + d * 13;
+      const dy = y0 + 34;
+      const past = state.day > dayNum;
+      const now = state.day === dayNum;
+      circle(ctx, dx, dy, now ? 6 : 5, past ? '#2f7d3a' : now ? '#e8b23a' : 'rgba(255,255,255,0.55)');
+      if (now) {
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(dx, dy, 8, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+    }
+    text(ctx, name.slice(0, 3), x + bw / 2, y0 + 52, `9px ${FONT}`, cur ? '#333' : 'rgba(255,255,255,0.75)', 'center');
+  }
+}
+
+function drawHud(ctx, state) {
+  ctx.fillStyle = 'rgba(24, 48, 28, 0.82)';
+  ctx.fillRect(0, 0, VIEW_W, 72);
+  // Coins.
+  circle(ctx, 34, 36, 17, '#ffd94d');
+  ctx.strokeStyle = '#c99a1e';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(34, 36, 17, 0, Math.PI * 2);
+  ctx.stroke();
+  text(ctx, '¢', 34, 42, `bold 18px ${FONT}`, '#8a6d1a', 'center');
+  ctx.font = `bold 28px ${FONT}`;
+  text(ctx, `${state.coins}`, 60, 45, `bold 28px ${FONT}`, '#fff');
+  const coinsW = ctx.measureText(`${state.coins}`).width;
+  ctx.font = `16px ${FONT}`;
+  text(ctx, `/ ${GOAL_COINS}`, 60 + coinsW + 10, 45, `16px ${FONT}`, 'rgba(255,255,255,0.7)');
+  const goalW = ctx.measureText(`/ ${GOAL_COINS}`).width;
+  // Day and season, placed after the coins so three-digit totals never collide.
+  text(ctx, `Day ${state.day} · ${SEASON_NAMES[season(state)]}`, 60 + coinsW + 10 + goalW + 24, 45, `bold 19px ${FONT}`, '#fff');
+  // Seed slots.
+  let sx = 400;
+  for (const key of CROP_ORDER) {
+    const def = CROPS[key];
+    const sel = state.selected === key;
+    ctx.fillStyle = sel ? 'rgba(255, 217, 77, 0.95)' : 'rgba(255,255,255,0.14)';
+    rr(ctx, sx, 12, 96, 48, 8);
+    ctx.fill();
+    if (sel) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2;
+      rr(ctx, sx, 12, 96, 48, 8);
+      ctx.stroke();
+    }
+    const fg = sel ? '#333' : '#fff';
+    circle(ctx, sx + 16, 28, 7, def.fruit);
+    text(ctx, `${def.seedKey.slice(-1)} ${def.name.split(' ')[1]}`, sx + 28, 30, `bold 13px ${FONT}`, fg);
+    text(ctx, `x${state.seeds[key]} · ${def.seedCost}c`, sx + 28, 48, `12px ${FONT}`, fg);
+    sx += 102;
+  }
+  // Watering can.
+  text(ctx, 'Can', 816, 30, `bold 13px ${FONT}`, '#fff');
+  ctx.fillStyle = 'rgba(255,255,255,0.2)';
+  ctx.fillRect(816, 36, 92, 12);
+  ctx.fillStyle = state.can > 25 ? '#4db2e8' : '#e8a33d';
+  ctx.fillRect(816, 36, 92 * (state.can / CAN_MAX), 12);
+  text(ctx, `${Math.round(state.can)}%`, 816, 64, `11px ${FONT}`, 'rgba(255,255,255,0.8)');
+  // Harvest pouch.
+  const pc = pouchCount(state);
+  const pv = pouchValue(state);
+  text(ctx, 'Pouch', 928, 30, `bold 13px ${FONT}`, '#fff');
+  let px = 928;
+  for (const key of CROP_ORDER) {
+    if (state.pouch[key] === 0) continue;
+    circle(ctx, px + 6, 46, 6, CROPS[key].fruit);
+    text(ctx, `${state.pouch[key]}`, px + 16, 50, `13px ${FONT}`, '#fff');
+    px += 34;
+  }
+  if (pc === 0) text(ctx, 'empty', 928, 50, `13px ${FONT}`, 'rgba(255,255,255,0.6)');
+  text(ctx, pc > 0 ? `sell ${pv}c` : '', 928, 66, `12px ${FONT}`, '#ffd94d');
+  drawCalendar(ctx, state);
+}
+
+function hintFor(state) {
+  const p = state.player;
+  const { bed, dist } = nearestBed(state.beds, p.x, p.y);
+  if (dist < 135) {
+    if (bed.aphid) return 'Space — shoo the aphid!';
+    if (bed.weed) return 'Space — clear the weeds';
+    if (bed.crop) {
+      if (stageOf(bed.crop.progress) >= 3) {
+        return `F — harvest the ripe ${CROPS[bed.crop.kind].name}${bed.crop.golden ? ' (golden! worth triple)' : ''}`;
+      }
+      return `Hold E — water the ${CROPS[bed.crop.kind].name} (moisture ${Math.round(bed.moisture)}%)`;
+    }
+    if (state.seeds[state.selected] > 0) return `F — plant ${CROPS[state.selected].name} seed`;
+    return 'No seeds of this kind — go to the stall and press B';
+  }
+  if (nearPond(p.x, p.y)) {
+    return state.can < 99 ? 'Pond — your can is refilling…' : 'Pond — your can is full';
+  }
+  if (nearStall(p.x, p.y)) {
+    const def = CROPS[state.selected];
+    const pv = pouchValue(state);
+    return `Stall — B buy ${def.name} seed (${def.seedCost}c)${pv > 0 ? ` · S sell harvest (${pv}c)` : ''}`;
+  }
+  return 'WASD walk · 1-4 pick a seed · F plant · hold E water · Space shoo / clear weeds';
+}
+
+// ---------------------------------------------------------------- overlays
+
+function overlay(ctx, alpha = 0.55) {
+  ctx.fillStyle = `rgba(10, 25, 15, ${alpha})`;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+}
+
+function panel(ctx, x, y, w, h) {
+  ctx.fillStyle = 'rgba(253, 246, 227, 0.97)';
+  rr(ctx, x, y, w, h, 16);
+  ctx.fill();
+  ctx.strokeStyle = '#8a6d3b';
+  ctx.lineWidth = 3;
+  rr(ctx, x, y, w, h, 16);
+  ctx.stroke();
+}
+
+function drawTitle(ctx, state, time) {
+  overlay(ctx, 0.5);
+  const pulse = 0.6 + 0.4 * Math.sin(time * 3);
+  text(ctx, 'Bloomhollow', VIEW_W / 2, 220, `bold 84px ${FONT}`, '#fdf6e3', 'center');
+  text(ctx, 'A little garden, a twelve-day year, and one harvest festival to fund.', VIEW_W / 2, 268, `20px ${FONT}`, '#fff', 'center');
+  text(ctx, `Earn ${GOAL_COINS} coins by the end of Winter — plant, water, harvest, sell.`, VIEW_W / 2, 300, `bold 20px ${FONT}`, '#ffd94d', 'center');
+  panel(ctx, 390, 340, 500, 210);
+  const lines = [
+    'WASD — walk around the garden',
+    '1 – 4 — pick a seed (carrot, tomato, pumpkin, lettuce)',
+    'F — plant a seed / harvest a ripe crop',
+    'Hold E — water the nearest bed · pond refills the can',
+    'Space — shoo an aphid / clear weeds',
+    'B — buy seeds at the stall · S — sell the harvest',
+    'P — pause · M — mute · R — restart',
+  ];
+  lines.forEach((l, i) => text(ctx, l, 640, 372 + i * 26, `16px ${FONT}`, '#333', 'center'));
+  ctx.globalAlpha = pulse;
+  text(ctx, '— Click or press ENTER to start —', VIEW_W / 2, 610, `bold 24px ${FONT}`, '#fff', 'center');
+  ctx.globalAlpha = 1;
+}
+
+function drawSummary(ctx, state) {
+  overlay(ctx, 0.5);
+  const s = state.summary;
+  const isLast = s.day >= 12;
+  panel(ctx, 390, 180, 500, 330);
+  text(ctx, isLast ? `The year is over` : `Dawn of Day ${s.day + 1}`, 640, 232, `bold 34px ${FONT}`, '#333', 'center');
+  text(ctx, `${SEASON_NAMES[seasonOfDay(Math.min(12, s.day + 1))]} · Day ${Math.min(12, s.day + 1)} of 12`, 640, 264, `17px ${FONT}`, '#666', 'center');
+  // The coins tally counts up over a short animation.
+  const shown = Math.round(s.shown);
+  text(ctx, `Coins earned: ${shown}`, 640, 318, `bold 22px ${FONT}`, '#8a6d1a', 'center');
+  text(ctx, `Crops grown: ${s.grown}`, 640, 352, `18px ${FONT}`, '#333', 'center');
+  text(ctx, s.withered > 0 ? `Beds withered: ${s.withered} — dry beds die after two dry dawns` : 'Beds withered: 0', 640, 384, `18px ${FONT}`, s.withered > 0 ? '#c22' : '#333', 'center');
+  if (s.bonus > 0) text(ctx, `Season-turn bonus: +${s.bonus} coins`, 640, 416, `18px ${FONT}`, '#2f7d3a', 'center');
+  if (s.golden) text(ctx, 'A golden sprout appeared — worth triple when harvested!', 640, 448, `bold 17px ${FONT}`, '#b8860b', 'center');
+  text(ctx, isLast ? 'Press ENTER to see how the year ends' : 'Press ENTER or click to start the day', 640, 492, `bold 18px ${FONT}`, '#2f7d3a', 'center');
+}
+
+function drawEnd(ctx, state, won) {
+  overlay(ctx, 0.6);
+  panel(ctx, 340, 200, 600, 320);
+  if (won) {
+    text(ctx, 'The festival is funded!', 640, 268, `bold 40px ${FONT}`, '#2f7d3a', 'center');
+    text(ctx, `You earned ${state.coins} coins — the harvest festival goes ahead,`, 640, 316, `19px ${FONT}`, '#333', 'center');
+    text(ctx, 'and Bloomhollow feasts under the lanterns.', 640, 344, `19px ${FONT}`, '#333', 'center');
+  } else {
+    text(ctx, 'The festival fund fell short', 640, 268, `bold 38px ${FONT}`, '#a03d2a', 'center');
+    text(ctx, `You earned ${state.coins} of ${GOAL_COINS} coins. The garden keeps`, 640, 316, `19px ${FONT}`, '#333', 'center');
+    text(ctx, 'its secrets for another year — plant earlier, water often.', 640, 344, `19px ${FONT}`, '#333', 'center');
+  }
+  text(ctx, `Days: ${state.day} · Harvested: ${state.stats.harvested} · Sold: ${state.stats.sold} coins`, 640, 396, `16px ${FONT}`, '#666', 'center');
+  text(ctx, 'Press R to play again', 640, 452, `bold 20px ${FONT}`, '#2f7d3a', 'center');
+}
+
+function drawPaused(ctx) {
+  overlay(ctx, 0.5);
+  text(ctx, 'Paused', 640, 380, `bold 48px ${FONT}`, '#fff', 'center');
+  text(ctx, 'P — resume · R — restart', 640, 424, `20px ${FONT}`, '#fff', 'center');
+}
+
+// ---------------------------------------------------------------- main draw
+
+export function drawGame(ctx, state, view, time) {
+  const pal = PALETTES[season(state)];
+  const sName = season(state);
+  drawBackground(ctx, pal, time);
+  drawPond(ctx, state, pal, time);
+  for (const bed of state.beds) drawBed(ctx, bed, pal, time);
+  drawStall(ctx, state, nearStall(state.player.x, state.player.y));
+  drawPlayer(ctx, state, time);
+  drawParticles(ctx, state);
+  drawWeather(ctx, view, sName);
+  if (sName === 'spring') drawButterflies(ctx, view, time);
+  if (sName === 'summer' && state.dayTime > DAY_LENGTH * 0.55) drawFireflies(ctx, view, time);
+  // Seasonal daylight wash.
+  ctx.fillStyle = pal.light;
+  ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+  // Summer sun.
+  if (sName === 'summer') {
+    circle(ctx, 1180, 110, 34, 'rgba(255, 236, 150, 0.95)');
+    ctx.strokeStyle = 'rgba(255, 236, 150, 0.7)';
+    ctx.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(1180 + Math.cos(a) * 44, 110 + Math.sin(a) * 44);
+      ctx.lineTo(1180 + Math.cos(a) * 58, 110 + Math.sin(a) * 58);
+      ctx.stroke();
+    }
+  }
+  drawHud(ctx, state);
+  // Day progress bar under the HUD.
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  ctx.fillRect(0, 72, VIEW_W, 5);
+  ctx.fillStyle = '#ffd94d';
+  ctx.fillRect(0, 72, VIEW_W * (state.dayTime / DAY_LENGTH), 5);
+  // Hint bar.
+  if (state.mode === 'playing') {
+    ctx.fillStyle = 'rgba(24, 48, 28, 0.75)';
+    rr(ctx, 240, 756, 800, 32, 10);
+    ctx.fill();
+    text(ctx, hintFor(state), 640, 778, `16px ${FONT}`, '#fff', 'center');
+  }
+  if (state.messageT > 0) {
+    ctx.globalAlpha = Math.min(1, state.messageT);
+    text(ctx, state.message, 640, 120, `bold 22px ${FONT}`, '#ffd94d', 'center');
+    ctx.globalAlpha = 1;
+  }
+  if (state.mode === 'title') drawTitle(ctx, state, time);
+  if (state.mode === 'summary') drawSummary(ctx, state);
+  if (state.mode === 'paused') drawPaused(ctx);
+  if (state.mode === 'won') drawEnd(ctx, state, true);
+  if (state.mode === 'lost') drawEnd(ctx, state, false);
 }

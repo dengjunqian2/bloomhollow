@@ -1,42 +1,48 @@
-// Pests and weeds: aphids nibble planted crops, weeds sprout on empty beds.
-// Both are cleared with Space near the bed.
-import { APHID_DAILY_CHANCE, APHID_MAX, WEED_DAILY_CHANCE, APHID_DRAIN } from './config.js';
-import { chance } from './random.js';
+// Pests and weeds: aphids that nibble planted beds, weeds that choke
+// empty ones. Space near a bed shoos the aphid or clears the weed.
+import { APHID_EVERY, APHID_MAX, WEED_EVERY, WEED_MAX } from './tuning.js';
+import { range } from './rng.js';
 
-// At each dawn, roll for new aphids on planted beds and weeds on empty beds.
-export function dawnPests(world) {
-  const rng = world.rng;
-  let aphids = world.beds.filter((b) => b.aphid).length;
-  for (const bed of world.beds) {
-    if (bed.crop && !bed.aphid && aphids < APHID_MAX && chance(rng, APHID_DAILY_CHANCE)) {
+export function createPestState(rng) {
+  return {
+    rng,
+    aphidTimer: range(rng, APHID_EVERY[0], APHID_EVERY[1]),
+    weedTimer: range(rng, WEED_EVERY[0], WEED_EVERY[1]),
+  };
+}
+
+export function stepPests(state, beds, dt) {
+  state.aphidTimer -= dt;
+  if (state.aphidTimer <= 0) {
+    state.aphidTimer = range(state.rng, APHID_EVERY[0], APHID_EVERY[1]);
+    const planted = beds.filter((b) => b.crop && !b.aphid);
+    const active = beds.filter((b) => b.aphid).length;
+    if (planted.length > 0 && active < APHID_MAX) {
+      const bed = planted[Math.floor(state.rng() * planted.length)];
       bed.aphid = true;
-      aphids++;
     }
-    if (!bed.crop && !bed.weed && chance(rng, WEED_DAILY_CHANCE)) {
+  }
+  state.weedTimer -= dt;
+  if (state.weedTimer <= 0) {
+    state.weedTimer = range(state.rng, WEED_EVERY[0], WEED_EVERY[1]);
+    const empty = beds.filter((b) => !b.crop && !b.weed);
+    const active = beds.filter((b) => b.weed).length;
+    if (empty.length > 0 && active < WEED_MAX) {
+      const bed = empty[Math.floor(state.rng() * empty.length)];
       bed.weed = true;
     }
   }
 }
 
-// An aphid on a bed slowly nibbles its growth away.
-export function updatePests(world, dt) {
-  for (const bed of world.beds) {
-    if (bed.aphid && bed.crop) {
-      bed.progress = Math.max(0, bed.progress - APHID_DRAIN * dt);
-    }
+// Space near a bed: shoo its aphid, or clear its weed. Returns what happened.
+export function clearNearest(bed) {
+  if (bed.aphid) {
+    bed.aphid = false;
+    return 'aphid';
   }
-}
-
-export function shooAphid(world, bedIndex) {
-  const bed = world.beds[bedIndex];
-  if (!bed || !bed.aphid) return false;
-  bed.aphid = false;
-  return true;
-}
-
-export function clearWeed(world, bedIndex) {
-  const bed = world.beds[bedIndex];
-  if (!bed || !bed.weed) return false;
-  bed.weed = false;
-  return true;
+  if (bed.weed) {
+    bed.weed = false;
+    return 'weed';
+  }
+  return null;
 }
